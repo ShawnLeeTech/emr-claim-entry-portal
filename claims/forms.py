@@ -12,6 +12,24 @@ from .models import (
 )
 
 
+class CaptureRequirementLabelsMixin:
+    """Describe capture/export requirements without changing validation or Save."""
+
+    requirement_labels = {}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name, field in self.fields.items():
+            requirement = self.requirement_labels.get(
+                name, "Required to submit" if field.required else "Optional",
+            )
+            label = field.label or name.replace("_", " ").capitalize()
+            # Existing optional labels use the same, consistent suffix below.
+            label = re.sub(r"\s+\(optional\)$", "", label, flags=re.IGNORECASE)
+            marker = " *" if requirement.startswith("Required") else ""
+            field.label = f"{label}{marker} ({requirement})"
+
+
 class RepeatedValueWidget(forms.Widget):
     """Repeated successful controls; values retain their submitted order."""
     def __init__(self, kind, choices=(), attrs=None):
@@ -55,7 +73,7 @@ class OrderedValuesField(forms.Field):
         return [str(item).strip() for item in value if str(item).strip()]
 
 
-class DiagnosisCaptureForm(forms.Form):
+class DiagnosisCaptureForm(CaptureRequirementLabelsMixin, forms.Form):
     diagnosis_code = forms.CharField(label="Diagnosis code", max_length=20)
     description = forms.CharField(label="Description (optional)", max_length=255, required=False)
 
@@ -82,8 +100,12 @@ DiagnosisCaptureFormSet = forms.formset_factory(
 )
 
 
-class ServiceLineCaptureForm(forms.Form):
+class ServiceLineCaptureForm(CaptureRequirementLabelsMixin, forms.Form):
     """One service line, with ordered references to this request's diagnosis rows."""
+    requirement_labels = {
+        "service_line_from_date": "Required for 837P",
+    }
+
     service_line_from_date = forms.DateField(label="From date", required=False, widget=forms.DateInput(attrs={"type": "date"}))
     service_line_to_date = forms.DateField(label="To date", required=False, widget=forms.DateInput(attrs={"type": "date"}))
     place_of_service = forms.CharField(label="Place of service", max_length=10, required=False)
@@ -128,11 +150,35 @@ ServiceLineCaptureFormSet = forms.formset_factory(
 )
 
 
-class CMS1500CaptureForm(forms.Form):
+class CMS1500CaptureForm(CaptureRequirementLabelsMixin, forms.Form):
     """Claim-level portion of the CMS-1500 capture workflow.
 
     Repeatable line-level information is handled by ``ServiceLineCaptureFormSet``.
     """
+
+    requirement_labels = {
+        "patient_date_of_birth": "Required for 837P if patient is subscriber",
+        "patient_address_line_1": "Required for 837P",
+        "patient_city": "Required for 837P",
+        "patient_state": "Required for 837P",
+        "patient_zip_code": "Required for 837P",
+        "insured_first_name": "Required to submit if subscriber differs",
+        "insured_last_name": "Required to submit if subscriber differs",
+        "insured_date_of_birth": "Required to submit if subscriber differs",
+        "insured_address_line_1": "Required to submit if subscriber differs",
+        "insured_city": "Required to submit if subscriber differs",
+        "insured_state": "Required to submit if subscriber differs",
+        "insured_zip_code": "Required to submit if subscriber differs",
+        "relationship_to_patient": "Required for 837P if subscriber differs",
+        "insured_id_number": "Required for 837P",
+        "payer_identifier": "Required for 837P",
+        "billing_provider_npi": "Required for 837P",
+        "billing_provider_tax_id": "Required for 837P",
+        "billing_provider_address_line_1": "Required for 837P",
+        "billing_provider_city": "Required for 837P",
+        "billing_provider_state": "Required for 837P",
+        "billing_provider_zip_code": "Required for 837P",
+    }
 
     # Patient information
     patient_first_name = forms.CharField(label="Patient First Name", max_length=100)
